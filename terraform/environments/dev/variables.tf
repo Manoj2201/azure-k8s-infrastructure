@@ -33,7 +33,7 @@ variable "environment" {
 }
 
 variable "location" {
-  description = "Azure region for dev resources."
+  description = "Azure region for dev resources (must match subscription allowed locations policy)."
   type        = string
   default     = "eastasia"
 }
@@ -108,7 +108,12 @@ variable "acr_name_suffix" {
 variable "acr_sku" {
   description = "Azure Container Registry SKU."
   type        = string
-  default     = "Standard"
+  default     = "Basic"
+
+  validation {
+    condition     = contains(["Basic", "Standard", "Premium"], var.acr_sku)
+    error_message = "acr_sku must be one of Basic, Standard, or Premium."
+  }
 }
 
 variable "acr_public_network_access_enabled" {
@@ -134,11 +139,21 @@ variable "aks_sku_tier" {
   description = "AKS pricing SKU tier."
   type        = string
   default     = "Free"
+
+  validation {
+    condition     = contains(["Free", "Standard", "Premium"], var.aks_sku_tier)
+    error_message = "aks_sku_tier must be one of Free, Standard, or Premium."
+  }
 }
 
 variable "admin_group_object_ids" {
   description = "Microsoft Entra ID group object IDs granted AKS cluster admin access."
   type        = list(string)
+
+  validation {
+    condition     = length(var.admin_group_object_ids) > 0
+    error_message = "At least one Entra ID admin group object ID must be provided."
+  }
 }
 
 variable "private_cluster_enabled" {
@@ -150,12 +165,17 @@ variable "private_cluster_enabled" {
 variable "authorized_ip_ranges" {
   description = "Authorized public IP CIDR ranges allowed to reach the AKS API server."
   type        = list(string)
+
+  validation {
+    condition     = length(var.authorized_ip_ranges) > 0
+    error_message = "At least one authorized CIDR range must be specified when public API access is enabled."
+  }
 }
 
 variable "system_pool_vm_size" {
   description = "VM size for the AKS system node pool."
   type        = string
-  default     = "Standard_D2s_v5"
+  default     = "Standard_B2s"
 }
 
 variable "system_pool_min_count" {
@@ -173,7 +193,7 @@ variable "system_pool_max_count" {
 variable "workload_pool_vm_size" {
   description = "VM size for the AKS workload node pool."
   type        = string
-  default     = "Standard_D2s_v5"
+  default     = "Standard_B2s"
 }
 
 variable "workload_pool_min_count" {
