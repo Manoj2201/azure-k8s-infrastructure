@@ -8,24 +8,21 @@ terraform {
     }
   }
 
-  # Remote state via Azure Storage (configured dynamically in CI/CD via -backend-config and OIDC).
   backend "azurerm" {}
-
-  # Optional future migration to Terraform Cloud (HCP Terraform):
-  # cloud {
-  #   organization = "your-terraform-cloud-org"
-  #   workspaces {
-  #     name = "azure-k8s-infrastructure-dev"
-  #   }
-  # }
 }
 
 provider "azurerm" {
-  subscription_id = var.subscription_id
+  resource_provider_registrations = "none"
 
   features {
     resource_group {
       prevent_deletion_if_contains_resources = true
     }
+    key_vault {
+      purge_soft_delete_on_destroy = false
+    }
   }
+
+  subscription_id = var.subscription_id
+  tenant_id       = var.tenant_id
 }
