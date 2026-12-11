@@ -1,0 +1,130 @@
+name: Reusable Terraform Environment Pipeline (OIDC)
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        description: "Target isolated Terraform environment (dev, sit, e2e, prod)."
+        required: true
+        type: string
+      action:
+        description: "Terraform operation to execute (plan or apply)."
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  terraform:
+    name: Terraform ${{ inputs.action }} (${{ inputs.environment }})
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment }}
+    concurrency:
+      group: terraform-${{ inputs.environment }}
+      cancel-in-progress: false
+    defaults:
+      run:
+        working-directory: terraform/environments/${{ inputs.environment }}
+
+    env:
+      ARM_USE_OIDC: "true"
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      TF_IN_AUTOMATION: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Verify OIDC and remote backend configuration
+        shell: bash
+        run: |
+          missing=0
+          for var_name in \
+            AZURE_CLIENT_ID \
+            AZURE_TENANT_ID \
+            AZURE_SUBSCRIPTION_ID \
+            TF_STATE_RESOURCE_GROUP \
+            TF_STATE_STORAGE_ACCOUNT \
+            TF_STATE_CONTAINER; do
+            if [ -z "${!var_name:-}" ]; then
+              echo "::error::Missing required GitHub Environment variable: ${var_name}"
+              missing=1
+            fi
+          done
+          if [ "$missing" -ne 0 ]; then
+            exit 1
+          fi
+        env:
+          AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+          AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+          AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          TF_STATE_RESOURCE_GROUP: ${{ vars.TF_STATE_RESOURCE_GROUP }}
+          TF_STATE_STORAGE_ACCOUNT: ${{ vars.TF_STATE_STORAGE_ACCOUNT }}
+          TF_STATE_CONTAINER: ${{ vars.TF_STATE_CONTAINER }}
+
+      - name: Azure Login (OIDC - No Client Secrets)
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Setup Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: "~> 1.9"
+          terraform_wrapper: false
+
+      - name: Terraform Format Check
+        working-directory: .
+        run: terraform fmt -check -recursive -diff terraform/
+
+      - name: Terraform Init (Isolated Remote State)
+        run: |
+          terraform init -input=false \
+            -backend-config="resource_group_name=${{ vars.TF_STATE_RESOURCE_GROUP }}" \
+            -backend-config="storage_account_name=${{ vars.TF_STATE_STORAGE_ACCOUNT }}" \
+            -backend-config="container_name=${{ vars.TF_STATE_CONTAINER }}" \
+            -backend-config="key=${{ inputs.environment }}.terraform.tfstate" \
+            -backend-config="use_oidc=true"
+
+      - name: Terraform Validate
+        run: terraform validate
+
+      - name: Terraform Plan
+        shell: bash
+        env:
+          ACR_NAME_SUFFIX: ${{ vars.ACR_NAME_SUFFIX }}
+          ADMIN_GROUP_OBJECT_IDS: ${{ vars.ADMIN_GROUP_OBJECT_IDS }}
+          AUTHORIZED_IP_RANGES: ${{ vars.AUTHORIZED_IP_RANGES }}
+        run: |
+          set -o pipefail
+          [ -n "${ACR_NAME_SUFFIX:-}" ] && export TF_VAR_acr_name_suffix="$ACR_NAME_SUFFIX"
+          [ -n "${ADMIN_GROUP_OBJECT_IDS:-}" ] && export TF_VAR_admin_group_object_ids="$ADMIN_GROUP_OBJECT_IDS"
+          [ -n "${AUTHORIZED_IP_RANGES:-}" ] && export TF_VAR_authorized_ip_ranges="$AUTHORIZED_IP_RANGES"
+          terraform plan -input=false -no-color -out=tfplan | tee plan_output.txt
+
+      - name: Publish Plan Summary
+        if: always()
+        shell: bash
+        run: |
+          {
+            echo "### Terraform Plan — \`${{ inputs.environment }}\` (\`${{ inputs.action }}\`)"
+            echo ""
+            if [ -f plan_output.txt ]; then
+              echo '```text'
+              tail -n 60 plan_output.txt
+              echo '```'
+            else
+              echo "No plan output generated (earlier step did not complete)."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Terraform Apply
+        if: inputs.action == 'apply'
+        shell: bash
+        run: terraform apply -input=false -auto-approve tfplan

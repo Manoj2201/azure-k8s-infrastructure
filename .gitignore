@@ -1,0 +1,41 @@
+# Local Terraform directories
+**/.terraform/*
+.terraform/
+.terraform.lock.hcl
+
+# Terraform state files (never commit state)
+*.tfstate
+*.tfstate.*
+
+# Terraform variable files containing environment values or secrets
+*.tfvars
+!*.tfvars.example
+*.tfvars.json
+
+# Crash logs and plans
+crash.log
+crash.*.log
+*.tfplan
+tfplan*
+
+# Override files
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+
+# Terraform Cloud / CLI configuration
+.terraformrc
+terraform.rc
+
+# Local environment files and secrets
+.env
+.env.*
+*.pem
+*.key
+
+# OS and editor files
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

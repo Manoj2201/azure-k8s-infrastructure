@@ -1,0 +1,20 @@
+# Copy to terraform.tfvars (never commit) or pass via CI/CD TF_VAR_* variables.
+
+project_name   = "azk8s"
+environment    = "sit"
+location       = "eastus2"
+location_short = "eus2"
+owner          = "platform-security"
+cost_center    = "security-sit"
+
+acr_name_suffix = "sit001"
+acr_sku         = "Standard"
+
+admin_group_object_ids = [
+  "00000000-0000-0000-0000-000000000000"
+]
+
+private_cluster_enabled = false
+authorized_ip_ranges = [
+  "203.0.113.10/32"
+]

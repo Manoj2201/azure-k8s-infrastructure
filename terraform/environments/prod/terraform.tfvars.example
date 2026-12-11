@@ -1,0 +1,21 @@
+# Copy to terraform.tfvars (never commit) or pass via CI/CD TF_VAR_* variables.
+
+project_name   = "azk8s"
+environment    = "prod"
+location       = "eastus2"
+location_short = "eus2"
+owner          = "platform-security"
+cost_center    = "security-prod"
+
+acr_name_suffix                   = "prod01"
+acr_sku                           = "Premium"
+acr_public_network_access_enabled = false
+acr_zone_redundancy_enabled       = true
+
+admin_group_object_ids = [
+  "00000000-0000-0000-0000-000000000000"
+]
+
+# Private AKS cluster enforced by default in prod
+private_cluster_enabled = true
+authorized_ip_ranges    = []

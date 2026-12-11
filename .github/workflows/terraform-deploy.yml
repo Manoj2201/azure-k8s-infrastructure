@@ -1,0 +1,81 @@
+name: Terraform Deploy (Azure OIDC)
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - "terraform/**"
+      - ".github/workflows/terraform-deploy.yml"
+      - ".github/workflows/_terraform-env.yml"
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment to run"
+        required: true
+        type: choice
+        default: dev
+        options:
+          - dev
+          - sit
+          - e2e
+          - prod
+      action:
+        description: "Terraform action to execute"
+        required: true
+        type: choice
+        default: plan
+        options:
+          - plan
+          - apply
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  # ---------------------------------------------------------------------------
+  # Manual dispatch: run plan or apply against a single selected environment
+  # ---------------------------------------------------------------------------
+  dispatch:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/_terraform-env.yml
+    with:
+      environment: ${{ inputs.environment }}
+      action: ${{ inputs.action }}
+
+  # ---------------------------------------------------------------------------
+  # Push to main: progressive promotion dev -> sit -> e2e -> prod
+  # Configure GitHub Environment protection rules (required reviewers) on
+  # sit, e2e, and prod to enforce human approval gates before apply.
+  # ---------------------------------------------------------------------------
+  promote-dev:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/_terraform-env.yml
+    with:
+      environment: dev
+      action: apply
+
+  promote-sit:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: promote-dev
+    uses: ./.github/workflows/_terraform-env.yml
+    with:
+      environment: sit
+      action: apply
+
+  promote-e2e:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: promote-sit
+    uses: ./.github/workflows/_terraform-env.yml
+    with:
+      environment: e2e
+      action: apply
+
+  promote-prod:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: promote-e2e
+    uses: ./.github/workflows/_terraform-env.yml
+    with:
+      environment: prod
+      action: apply
