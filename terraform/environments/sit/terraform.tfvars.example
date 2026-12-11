@@ -2,8 +2,8 @@
 
 project_name   = "azk8s"
 environment    = "sit"
-location       = "eastus2"
-location_short = "eus2"
+location       = "eastasia"
+location_short = "ea"
 owner          = "platform-security"
 cost_center    = "security-sit"
 

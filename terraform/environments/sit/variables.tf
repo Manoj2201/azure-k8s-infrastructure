@@ -35,13 +35,13 @@ variable "environment" {
 variable "location" {
   description = "Azure region for sit resources."
   type        = string
-  default     = "eastus2"
+  default     = "eastasia"
 }
 
 variable "location_short" {
   description = "Short region code used in resource names."
   type        = string
-  default     = "eus2"
+  default     = "ea"
 }
 
 variable "owner" {
