@@ -47,6 +47,12 @@ variable "log_analytics_workspace_id" {
   default     = null
 }
 
+variable "enable_diagnostics" {
+  description = "Enable Azure Monitor diagnostic settings for ACR."
+  type        = bool
+  default     = true
+}
+
 variable "tags" {
   description = "Resource tags applied to the ACR."
   type        = map(string)
