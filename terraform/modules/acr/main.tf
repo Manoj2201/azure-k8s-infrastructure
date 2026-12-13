@@ -12,7 +12,7 @@ resource "azurerm_container_registry" "this" {
 }
 
 resource "azurerm_monitor_diagnostic_setting" "acr" {
-  count = var.log_analytics_workspace_id != null ? 1 : 0
+  count = var.enable_diagnostics ? 1 : 0
 
   name                       = "diag-${var.acr_name}"
   target_resource_id         = azurerm_container_registry.this.id
