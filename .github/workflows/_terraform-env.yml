@@ -8,7 +8,7 @@ on:
         required: true
         type: string
       action:
-        description: "Terraform action (plan or apply)"
+        description: "Terraform action (plan, apply, plan-destroy, or destroy)"
         required: true
         type: string
 
@@ -21,6 +21,9 @@ jobs:
     name: Terraform ${{ inputs.action }} (${{ inputs.environment }})
     runs-on: ubuntu-latest
     environment: ${{ inputs.environment }}
+    concurrency:
+      group: terraform-${{ inputs.environment }}
+      cancel-in-progress: false
     defaults:
       run:
         working-directory: terraform/environments/${{ inputs.environment }}
@@ -28,6 +31,16 @@ jobs:
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
+
+      - name: Validate action input
+        run: |
+          case "${{ inputs.action }}" in
+            plan|apply|plan-destroy|destroy) ;;
+            *)
+              echo "::error::Unsupported action '${{ inputs.action }}'. Allowed: plan, apply, plan-destroy, destroy."
+              exit 1
+              ;;
+          esac
 
       - name: Verify OIDC and remote backend configuration
         run: |
@@ -40,13 +53,16 @@ jobs:
             TF_STATE_STORAGE_ACCOUNT \
             TF_STATE_CONTAINER \
             TF_VAR_ACR_NAME_SUFFIX \
-            TF_VAR_ADMIN_GROUP_OBJECT_IDS \
-            TF_VAR_AUTHORIZED_IP_RANGES; do
+            TF_VAR_ADMIN_GROUP_OBJECT_IDS; do
             if [ -z "${!var_name}" ]; then
               echo "::error::Missing required GitHub Environment variable: $var_name"
               missing=1
             fi
           done
+          if [ "${{ inputs.environment }}" != "prod" ] && [ -z "${TF_VAR_AUTHORIZED_IP_RANGES:-}" ]; then
+            echo "::error::Missing required GitHub Environment variable: TF_VAR_AUTHORIZED_IP_RANGES"
+            missing=1
+          fi
           if [ "$missing" -ne 0 ]; then
             exit 1
           fi
@@ -78,7 +94,7 @@ jobs:
 
       - name: Terraform Init (Isolated Remote State)
         run: |
-          terraform init \
+          terraform init -input=false \
             -backend-config="resource_group_name=${{ vars.TF_STATE_RESOURCE_GROUP }}" \
             -backend-config="storage_account_name=${{ vars.TF_STATE_STORAGE_ACCOUNT }}" \
             -backend-config="container_name=${{ vars.TF_STATE_CONTAINER }}" \
@@ -98,15 +114,21 @@ jobs:
         id: plan
         run: |
           set -o pipefail
-          terraform plan -no-color -out=tfplan | tee plan.txt
+          [ -n "${AUTHORIZED_IP_RANGES:-}" ] && export TF_VAR_authorized_ip_ranges="$AUTHORIZED_IP_RANGES"
+          PLAN_FLAGS=""
+          if [ "${{ inputs.action }}" = "plan-destroy" ] || [ "${{ inputs.action }}" = "destroy" ]; then
+            PLAN_FLAGS="-destroy"
+          fi
+          terraform plan $PLAN_FLAGS -input=false -no-color -out=tfplan | tee plan.txt
         env:
           ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           ARM_USE_OIDC: "true"
+          TF_IN_AUTOMATION: "true"
           TF_VAR_acr_name_suffix: ${{ vars.TF_VAR_ACR_NAME_SUFFIX }}
           TF_VAR_admin_group_object_ids: ${{ vars.TF_VAR_ADMIN_GROUP_OBJECT_IDS }}
-          TF_VAR_authorized_ip_ranges: ${{ vars.TF_VAR_AUTHORIZED_IP_RANGES }}
+          AUTHORIZED_IP_RANGES: ${{ vars.TF_VAR_AUTHORIZED_IP_RANGES }}
           TF_VAR_acr_sku: ${{ vars.TF_VAR_ACR_SKU || 'Basic' }}
           TF_VAR_system_pool_vm_size: ${{ vars.TF_VAR_SYSTEM_POOL_VM_SIZE || 'Standard_B2s' }}
           TF_VAR_workload_pool_vm_size: ${{ vars.TF_VAR_WORKLOAD_POOL_VM_SIZE || 'Standard_B2s' }}
@@ -114,26 +136,32 @@ jobs:
       - name: Publish Plan Summary
         if: always()
         run: |
-          echo "### Terraform Plan (${{ inputs.environment }})" >> $GITHUB_STEP_SUMMARY
-          echo '```hcl' >> \$GITHUB_STEP_SUMMARY
-          if [ -f plan.txt ]; then
-            tail -n 60 plan.txt >> \$GITHUB_STEP_SUMMARY
-          else
-            echo "Plan output not generated." >> \$GITHUB_STEP_SUMMARY
-          fi
-          echo '```' >> $GITHUB_STEP_SUMMARY
+          {
+            echo "### Terraform \`${{ inputs.action }}\` (${{ inputs.environment }})"
+            echo ""
+            if [ -f plan.txt ]; then
+              echo '```hcl'
+              tail -n 60 plan.txt
+              echo '```'
+            else
+              echo "Plan output not generated."
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Terraform Apply
-        if: inputs.action == 'apply'
-        run: terraform apply -auto-approve tfplan
+      - name: Terraform Apply / Destroy
+        if: inputs.action == 'apply' || inputs.action == 'destroy'
+        run: |
+          [ -n "${AUTHORIZED_IP_RANGES:-}" ] && export TF_VAR_authorized_ip_ranges="$AUTHORIZED_IP_RANGES"
+          terraform apply -input=false -auto-approve tfplan
         env:
           ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
           ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
           ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
           ARM_USE_OIDC: "true"
+          TF_IN_AUTOMATION: "true"
           TF_VAR_acr_name_suffix: ${{ vars.TF_VAR_ACR_NAME_SUFFIX }}
           TF_VAR_admin_group_object_ids: ${{ vars.TF_VAR_ADMIN_GROUP_OBJECT_IDS }}
-          TF_VAR_authorized_ip_ranges: ${{ vars.TF_VAR_AUTHORIZED_IP_RANGES }}
+          AUTHORIZED_IP_RANGES: ${{ vars.TF_VAR_AUTHORIZED_IP_RANGES }}
           TF_VAR_acr_sku: ${{ vars.TF_VAR_ACR_SKU || 'Basic' }}
           TF_VAR_system_pool_vm_size: ${{ vars.TF_VAR_SYSTEM_POOL_VM_SIZE || 'Standard_B2s' }}
           TF_VAR_workload_pool_vm_size: ${{ vars.TF_VAR_WORKLOAD_POOL_VM_SIZE || 'Standard_B2s' }}

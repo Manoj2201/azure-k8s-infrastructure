@@ -1,0 +1,52 @@
+name: Terraform Destroy (Guarded)
+
+on:
+  workflow_dispatch:
+    inputs:
+      environment:
+        description: "Target environment to destroy"
+        required: true
+        type: choice
+        options:
+          - dev
+          - sit
+          - e2e
+          - prod
+        default: dev
+      action:
+        description: "Destroy action (run plan-destroy first to preview)"
+        required: true
+        type: choice
+        options:
+          - plan-destroy
+          - destroy
+        default: plan-destroy
+      confirm_environment:
+        description: "Type the exact environment name (e.g. dev) to confirm"
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  confirm:
+    name: Verify Destroy Confirmation
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check typed environment confirmation
+        run: |
+          if [ "${{ inputs.confirm_environment }}" != "${{ inputs.environment }}" ]; then
+            echo "::error::Confirmation mismatch. Expected '${{ inputs.environment }}' but got '${{ inputs.confirm_environment }}'. Aborting."
+            exit 1
+          fi
+          echo "Confirmed target environment: ${{ inputs.environment }} (action: ${{ inputs.action }})"
+
+  destroy:
+    name: Terraform ${{ inputs.action }} (${{ inputs.environment }})
+    needs: confirm
+    uses: ./.github/workflows/_terraform-env.yml
+    with:
+      environment: ${{ inputs.environment }}
+      action: ${{ inputs.action }}

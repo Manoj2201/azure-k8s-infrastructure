@@ -32,8 +32,9 @@ azure-k8s-infrastructure/
 ├── .github/
 │   └── workflows/
 │       ├── terraform-validate.yml # PR/push format & syntax validation (no cloud creds)
-│       ├── terraform-deploy.yml   # OIDC multi-environment deployment & manual dispatch
-│       └── _terraform-env.yml     # Reusable OIDC plan/apply pipeline per environment
+│       ├── terraform-deploy.yml   # OIDC manual plan/apply pipeline per environment
+│       ├── terraform-destroy.yml  # Guarded OIDC plan-destroy/destroy pipeline
+│       └── _terraform-env.yml     # Reusable OIDC plan/apply/destroy pipeline per environment
 ├── documentation/
 │   ├── architecture.md
 │   ├── prerequisites.md
@@ -55,6 +56,7 @@ azure-k8s-infrastructure/
 
 - **Pull Requests (`terraform-validate.yml`):** Runs `terraform fmt -check`, `terraform init -backend=false`, and `terraform validate` across all modules and environments without requiring Azure credentials.
 - **Deployments (`terraform-deploy.yml` + `_terraform-env.yml`):** Uses GitHub Actions **OpenID Connect (OIDC)** via `azure/login@v2` and `ARM_USE_OIDC=true`—with **zero hardcoded or long-lived client secrets**. Each environment maps to an isolated GitHub Environment (`dev`, `sit`, `e2e`, `prod`), separate Azure Storage state key (`<env>.terraform.tfstate`), and concurrency lock (`terraform-<env>`).
+- **Teardown (`terraform-destroy.yml` + `_terraform-env.yml`):** Manual-only (`workflow_dispatch`) guarded destroy pipeline supporting `plan-destroy` and `destroy`, requiring exact typed `confirm_environment` confirmation plus GitHub Environment protection approvals.
 
 ## Local Validation
 
